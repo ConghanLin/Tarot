@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>互动塔罗牌 - 沉浸式占卜阵</title>
+<style>
+    :root {
+        --gold: #d4af37;
+        --gold-dark: #aa8623;
+        --bg-color: #111118;
+        --card-bg: #f5eedc;
+    }
+
+    body {
+        margin: 0; padding: 0;
+        background-color: var(--bg-color);
+        background-image: radial-gradient(circle at center, #232336 0%, #111118 100%);
+        color: #e0e0e0; font-family: "Microsoft YaHei", serif;
+        /* 修改点：允许在极小屏幕下纵向滚动，防止UI互相挤压死锁 */
+        overflow-x: hidden;
+        overflow-y: auto;
+        min-height: 100vh;
+        display: flex; flex-direction: column; align-items: center;
+    }
+
+    /* 顶部引导区 */
+    #header {
+        text-align: center;
+        margin-top: 30px;
+        z-index: 10;
+        flex-shrink: 0; /* 防止标题区被压缩 */
+    }
+    #header h1 { color: var(--gold); font-size: 20px; letter-spacing: 2px; margin: 10px 0; font-weight: normal;}
+    #header p { font-size: 13px; color: #999; margin: 5px 0;}
+
+    /* 抽牌槽位 */
+    .draw-slots {
+        display: flex; gap: 15px; justify-content: center;
+        margin-top: 15px; height: 130px; z-index: 10;
+    }
+    .slot {
+        width: 85px; height: 130px;
+        border: 1px dashed rgba(212, 175, 55, 0.4); border-radius: 6px;
+        display: flex; align-items: center; justify-content: center;
+        color: rgba(255, 255, 255, 0.3); font-size: 13px; background: rgba(0, 0, 0, 0.2);
+    }
+
+    #draw-view {
+        width: 100%; min-height: 100vh;
+        display: flex; flex-direction: column; align-items: center;
+    }
+
+    /* 扇形牌阵区域 */
+    #deck-container {
+        position: relative;
+        flex-grow: 1;
+        width: 100%;
+        margin-top: 20px;
+        min-height: 280px; /* 修改点：强制保留最小高度，绝对防止撞击顶部槽位 */
+    }
+
+    .card-wrapper {
+        position: absolute;
+        bottom: 10px; /* 修改点：将牌阵锚点固定在底部之上 */
+        left: 50%;
+        width: 80px; height: 130px; margin-left: -40px;
+        /* 修改点：缩小了旋转半径（从350px改为240px），使扇形更扁平 */
+        transform-origin: 50% 240px;
+        transition: transform 0.5s cubic-bezier(0.25, 1, 0.5, 1);
+        cursor: pointer; padding: 10px; box-sizing: content-box;
+    }
+    .card {
+        width: 100%; height: 100%; position: relative;
+        transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+
+    /* 修改点：鼠标悬停的上升幅度微微调小，保证安全 */
+    .card-wrapper:hover .card, .card-wrapper:active .card {
+        transform: translateY(-25px);
+    }
+
+    /* 牌背设计 */
+    .card-back {
+        width: 100%; height: 100%; border-radius: 6px;
+        background: repeating-linear-gradient(45deg, #1f1c2c, #1f1c2c 10px, #2a2540 10px, #2a2540 20px);
+        border: 2px solid var(--gold); box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+        display: flex; align-items: center; justify-content: center; position: relative;
+    }
+    .card-back::after { content: "✺"; color: var(--gold); font-size: 35px; text-shadow: 0 0 10px #000; }
+    .card-back::before {
+        content: ""; position: absolute; width: 82%; height: 88%;
+        border: 1px solid rgba(212, 175, 55, 0.5); border-radius: 4px;
+    }
+
+    /* 正面牌面设计 */
+    .card-face {
+        width: 100%; height: 100%; border-radius: 6px;
+        background: radial-gradient(circle at top, #fffbf0, #e6daba);
+        border: 2px solid #222; box-shadow: inset 0 0 0 4px var(--gold-dark), 0 5px 15px rgba(0,0,0,0.5);
+        display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+        color: #333; box-sizing: border-box; padding: 8px 5px; position: relative;
+    }
+    .card-face::before {
+        content: ""; position: absolute; top: 6px; left: 6px; right: 6px; bottom: 6px;
+        border: 1px solid rgba(0,0,0,0.2); pointer-events: none;
+    }
+    .card-face .number { font-family: "Times New Roman", serif; color: var(--gold-dark); font-size: 14px; font-weight: bold;}
+    .card-face .symbol { font-size: 32px; margin: auto 0; filter: drop-shadow(2px 2px 2px rgba(0,0,0,0.3)); }
+    .card-face .name { font-weight: bold; font-size: 14px; letter-spacing: 1px;}
+
+    .mini-card { animation: dropIn 0.5s ease-out forwards; }
+    .reversed-visual { transform: rotate(180deg); }
+
+    /* 结果视图 */
+    #result-view {
+        display: none; width: 100%; max-width: 900px;
+        min-height: 100vh; height: auto;
+        flex-direction: column; align-items: center; padding: 30px 15px 50px 15px;
+        box-sizing: border-box;
+    }
+    #result-view h1 { color: var(--gold); margin-bottom: 25px; font-size: 22px; font-weight: normal; border-bottom: 1px solid var(--gold); padding-bottom: 10px;}
+
+    .spread-layout {
+        display: flex; justify-content: space-around; width: 100%;
+        margin-bottom: 30px; gap: 10px;
+    }
+    .spread-position {
+        display: flex; flex-direction: column; align-items: center; width: 30%;
+        animation: fadeIn 1s ease-in forwards; opacity: 0;
+    }
+    .spread-position:nth-child(1) { animation-delay: 0.2s; }
+    .spread-position:nth-child(2) { animation-delay: 0.6s; }
+    .spread-position:nth-child(3) { animation-delay: 1.0s; }
+
+    .spread-position .label { color: #aaa; font-size: 13px; margin-bottom: 8px; letter-spacing: 2px;}
+
+    .spread-position .card-face { width: 100%; aspect-ratio: 2/3; height: auto; padding: 15px 10px; }
+    .spread-position .card-face .number { font-size: 18px; }
+    .spread-position .card-face .symbol { font-size: 50px; }
+    .spread-position .card-face .name { font-size: 18px; }
+
+    .card-caption { margin-top: 12px; font-size: 14px; font-weight: bold; color: #fff; text-align: center; line-height: 1.4;}
+    .status-up { color: #d4af37; font-size: 12px; font-weight: normal;}
+    .status-rev { color: #e57373; font-size: 12px; font-weight: normal;}
+
+    .reading-box {
+        background: rgba(20, 20, 30, 0.8); border: 1px solid rgba(212, 175, 55, 0.2);
+        border-radius: 8px; padding: 25px; width: 100%; line-height: 1.8;
+        margin-bottom: 40px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        animation: fadeIn 1s ease-in 1.5s forwards; opacity: 0; box-sizing: border-box;
+    }
+    .reading-box p { font-size: 15px; color: #dcdcdc; margin-bottom: 15px; text-indent: 2em; text-align: justify;}
+    .reading-box .highlight { color: var(--gold); font-weight: bold; }
+    .reading-box .rev-alert { color: #e57373; font-weight: bold; }
+
+    .btn {
+        background: transparent; color: var(--gold); border: 1px solid var(--gold);
+        padding: 12px 30px; font-size: 15px; letter-spacing: 2px; border-radius: 30px;
+        cursor: pointer; margin-bottom: 20px; transition: all 0.3s;
+    }
+    .btn:hover { background: rgba(212, 175, 55, 0.2); box-shadow: 0 0 15px rgba(212, 175, 55, 0.4); }
+
+    @keyframes dropIn { from { opacity: 0; transform: scale(1.2) translateY(-20px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+</head>
+<body>
+
+<div id="draw-view">
+    <div id="header">
+        <h1>请在心中默念你的问题</h1>
+        <p>滑动牌阵，凭借直觉依次抽取 3 张牌</p>
+        <div class="draw-slots" id="slots">
+            <div class="slot" id="slot-0">过去</div>
+            <div class="slot" id="slot-1">现在</div>
+            <div class="slot" id="slot-2">未来</div>
+        </div>
+    </div>
+    <div id="deck-container"></div>
+</div>
+
+<div id="result-view">
+    <h1>命运的共鸣轨迹</h1>
+    <div class="spread-layout" id="spread-layout"></div>
+    <div class="reading-box" id="reading-content"></div>
+    <button class="btn" onclick="resetApp()">归位并重新占卜</button>
+</div>
+
+<script>
+    const tarotData =[
+        { num: "0", name: "愚者", symbol: "🃏", theme: "无畏与启程", keywords: { up: "勇敢冒险、不拘一格、从零开始的纯粹", rev: "鲁莽冲动、逃避现实、准备不足的盲目" } },
+        { num: "I", name: "魔术师", symbol: "🪄", theme: "创造与掌控", keywords: { up: "发挥潜能、资源整合、极强的行动力", rev: "能力被压抑、缺乏专注、或遭遇虚假的欺骗" } },
+        { num: "II", name: "女祭司", symbol: "🌙", theme: "直觉与潜意识", keywords: { up: "倾听内在直觉、保持静默、探索精神世界", rev: "忽视内心声音、情绪波动、或表面化的认知" } },
+        { num: "III", name: "女皇", symbol: "🌾", theme: "丰饶与孕育", keywords: { up: "关爱与滋养、事物繁荣发展、物质与情感的满足", rev: "过度依赖、失去独立性、或事物成长受阻" } },
+        { num: "IV", name: "皇帝", symbol: "🛡️", theme: "秩序与规则", keywords: { up: "建立规则、掌控全局、理性的责任感", rev: "过于专制、思维僵化、或面临失控的局面" } },
+        { num: "V", name: "教皇", symbol: "⛪", theme: "传统与指引", keywords: { up: "寻求专业指导、遵循传统、精神信仰的共鸣", rev: "打破陈规旧俗、过度叛逆、或盲目听信他人" } },
+        { num: "VI", name: "恋人", symbol: "🍎", theme: "选择与结合", keywords: { up: "美好的契合、重要的抉择、和谐的人际或感情", rev: "关系出现裂痕、做出错误的选择、内心价值观失衡" } },
+        { num: "VII", name: "战车", symbol: "🛞", theme: "意志与胜利", keywords: { up: "克服阻碍、坚定的执行力、掌控方向的胜利", rev: "精力分散、失去方向感、或在冲突中受挫" } },
+        { num: "VIII", name: "力量", symbol: "🦁", theme: "柔韧与克制", keywords: { up: "以柔克刚的耐心、内在的勇气、驯服欲望", rev: "自我怀疑、软弱退缩、或被情绪与本能吞噬" } },
+        { num: "IX", name: "隐士", symbol: "🏮", theme: "内省与寻道", keywords: { up: "暂退喧嚣、深度思考、在孤独中寻找答案", rev: "过度自我封闭、逃避社交、或拒绝接受外界帮助" } },
+        { num: "X", name: "命运之轮", symbol: "🎡", theme: "转折与契机", keywords: { up: "顺应周期的变化、意外的好转、把握新机遇", rev: "抗拒改变的痛苦、运气低迷、在低谷中徘徊" } },
+        { num: "XI", name: "正义", symbol: "⚖️", theme: "平衡与因果", keywords: { up: "客观理性的判断、公平的回报、权衡利弊", rev: "带有偏见的决定、失衡的状态、或承受不良的后果" } },
+        { num: "XII", name: "倒吊人", symbol: "🪢", theme: "牺牲与新视角", keywords: { up: "自愿的停滞、换位思考、通过等待获得顿悟", rev: "无意义的内耗、钻牛角尖、或抗拒视角的转变" } },
+        { num: "XIII", name: "死神", symbol: "💀", theme: "结束与蜕变", keywords: { up: "彻底的告别过去、事物迎来终结、为新生腾出空间", rev: "紧抓过去不放、抗拒必然的结束、停滞在痛苦中" } },
+        { num: "XIV", name: "节制", symbol: "🏺", theme: "调和与净化", keywords: { up: "寻找中庸之道、能量的平稳流动、沟通与融合", rev: "极端的情绪、缺乏节制、或是沟通上的失谐" } },
+        { num: "XV", name: "恶魔", symbol: "⛓️", theme: "欲望与束缚", keywords: { up: "被物质或执念捆绑、深陷诱惑、面临人性的阴暗面", rev: "挣脱精神枷锁、摆脱恶习、重获意志的自由" } },
+        { num: "XVI", name: "高塔", symbol: "⚡", theme: "崩塌与觉醒", keywords: { up: "突如其来的剧变、虚假结构的破裂、震撼的启示", rev: "灾难的余波、死守崩塌的现状、害怕面对改变" } },
+        { num: "XVII", name: "星星", symbol: "⭐", theme: "希望与疗愈", keywords: { up: "黑暗后的曙光、宁静的治愈、宇宙带来的灵感", rev: "短暂的绝望感、失去信心、或是好高骛远" } },
+        { num: "XVIII", name: "月亮", symbol: "🐺", theme: "不安与幻象", keywords: { up: "潜意识的恐惧、事情模糊不清、充满未知与不安", rev: "迷雾渐渐散去、看清背后的真相、克服了内心恐惧" } },
+        { num: "XIX", name: "太阳", symbol: "☀️", theme: "明朗与成功", keywords: { up: "充满活力的喜悦、目标的达成、一切都清晰可见", rev: "热情短暂消退、信心略显不足、但成功依然在望" } },
+        { num: "XX", name: "审判", symbol: "📯", theme: "呼唤与重生", keywords: { up: "了结过去的因果、灵魂的觉醒、做出最终的决定", rev: "害怕面对评判、自我怀疑、或是迟迟不肯翻篇" } },
+        { num: "XXI", name: "世界", symbol: "🌍", theme: "圆满与整合", keywords: { up: "一个阶段的完美落幕、完整的成就感、全新的视野", rev: "缺乏临门一脚的闭环、停滞在最后关头、未完成的遗憾" } }
+    ];
+
+    let currentDeck =[];
+    let drawnCards = [];
+    const positions =["过去", "现在", "未来"];
+
+    function resetApp() {
+        drawnCards =[];
+        document.getElementById('result-view').style.display = 'none';
+        document.getElementById('draw-view').style.display = 'flex';
+
+        for(let i=0; i<3; i++) {
+            const slot = document.getElementById(`slot-${i}`);
+            slot.innerHTML = positions[i];
+            slot.style.border = "1px dashed rgba(212, 175, 55, 0.4)";
+        }
+
+        currentDeck = [...tarotData];
+        for (let i = currentDeck.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [currentDeck[i], currentDeck[j]] = [currentDeck[j], currentDeck[i]];
+        }
+        renderFanDeck();
+    }
+
+    function renderFanDeck() {
+        const container = document.getElementById('deck-container');
+        container.innerHTML = '';
+        const total = currentDeck.length;
+        // 修改点：缩小最大展开角度，配合较小的旋转半径，避免两端的牌翘得太高
+        const maxAngle = 42;
+
+        currentDeck.forEach((card, index) => {
+            let angle = total > 1 ? -maxAngle + ( (maxAngle * 2) / (total - 1) ) * index : 0;
+            const wrapper = document.createElement('div');
+            wrapper.className = 'card-wrapper';
+            wrapper.style.transform = `rotate(${angle}deg)`;
+            wrapper.onclick = () => drawCard(index);
+
+            wrapper.innerHTML = `<div class="card"><div class="card-back"></div></div>`;
+            container.appendChild(wrapper);
+        });
+    }
+
+    function drawCard(index) {
+        if (drawnCards.length >= 3) return;
+
+        const selectedCard = currentDeck.splice(index, 1)[0];
+        selectedCard.isReversed = Math.random() >= 0.5;
+
+        drawnCards.push(selectedCard);
+        const currentDrawIndex = drawnCards.length - 1;
+
+        const slot = document.getElementById(`slot-${currentDrawIndex}`);
+        slot.style.border = "none";
+
+        const visualClass = selectedCard.isReversed ? 'card-face mini-card reversed-visual' : 'card-face mini-card';
+
+        slot.innerHTML = `
+            <div class="${visualClass}">
+                <div class="number">${selectedCard.num}</div>
+                <div class="symbol">${selectedCard.symbol}</div>
+                <div class="name">${selectedCard.name}</div>
+            </div>
+        `;
+
+        renderFanDeck();
+
+        if (drawnCards.length === 3) {
+            setTimeout(showResult, 1000);
+        }
+    }
+
+    function generateDynamicReading(past, present, future) {
+        let pastKW = past.isReversed ? past.keywords.rev : past.keywords.up;
+        let presentKW = present.isReversed ? present.keywords.rev : present.keywords.up;
+        let futureKW = future.isReversed ? future.keywords.rev : future.keywords.up;
+
+        let pastStatus = past.isReversed ? "<span class='rev-alert'>逆位</span>" : "<span class='highlight'>正位</span>";
+        let presentStatus = present.isReversed ? "<span class='rev-alert'>逆位</span>" : "<span class='highlight'>正位</span>";
+        let futureStatus = future.isReversed ? "<span class='rev-alert'>逆位</span>" : "<span class='highlight'>正位</span>";
+
+        let html = "";
+        html += `<p>纵观你抽出的牌阵，这是一条从<span class="highlight">「${past.theme}」</span>演变至<span class="highlight">「${future.theme}」</span>的轨迹。</p>`;
+        html += `<p>在<strong>过去</strong>的阶段，<span class="highlight">${past.name}</span>以${pastStatus}的能量显现在你的生命中。这意味着曾经发生的事情为你留下了<strong>${pastKW}</strong>的底色。这股能量并没有凭空消失，它犹如一颗种子，直接促成了你当下的局面。</p>`;
+        html += `<p>受过去的牵引，你步入了<strong>当下</strong>。此刻占据你核心位置的是<span class="highlight">${present.name}</span>（${presentStatus}）。你目前正经历着<strong>${presentKW}</strong>的状态。这是你整个牌阵的枢纽，也是你最需要觉察的焦点。</p>`;
+        html += `<p>如果顺着当下的因果继续蔓延，塔罗牌揭示的<strong>未来</strong>走向了<span class="highlight">${future.name}</span>（${futureStatus}）。这意味着，只要你跨过现在的课题，未来等待你的是<strong>${futureKW}</strong>。</p>`;
+
+        let reversedCount = [past, present, future].filter(c => c.isReversed).length;
+        html += `<p style="margin-top: 25px;"><strong>【命运指引】</strong><br>`;
+        if (reversedCount === 3) {
+            html += `牌阵中出现了全逆位的状态。这强烈暗示着巨大的能量内耗或外界的阻力。你需要彻底停下来，不要急于向外突破，而是向内疏通情绪和重组计划。未来的 ${future.name} 虽在逆位，但只要你能直面它所指出的问题，依然能化解危机。`;
+        } else if (reversedCount === 2) {
+            html += `牌阵中逆位能量较多，说明此事的发展并不算一帆风顺，有许多隐藏的摩擦力。你需要把过去的经验转化为当下的动力，尤其要注意克服 ${present.name} 带来的局限，调整心态，才能迎接未来的改变。`;
+        } else if (reversedCount === 1) {
+            html += `整体能量相对顺畅。那唯一一张逆位牌（${[past, present, future].find(c => c.isReversed).name}）是你此行唯一的绊脚石，只要稍作微调并保持警觉，顺应 ${present.name} 的力量，你就能顺利达成 ${future.name} 的指向。`;
+        } else {
+            html += `牌阵呈现出全正位的流畅能量！这意味着天时地利人和都在向你靠拢。请保持你当前的信念与行动力，遵循 ${present.name} 的直觉，勇敢地迈向 ${future.name} 所应许的光明未来。`;
+        }
+        html += `</p>`;
+
+        return html;
+    }
+
+    function showResult() {
+        document.getElementById('draw-view').style.display = 'none';
+        const resultView = document.getElementById('result-view');
+        resultView.style.display = 'flex';
+
+        const spreadLayout = document.getElementById('spread-layout');
+        spreadLayout.innerHTML = '';
+
+        drawnCards.forEach((card, index) => {
+            const statusText = card.isReversed ? '逆位' : '正位';
+            const statusClass = card.isReversed ? 'status-rev' : 'status-up';
+            const visualClass = card.isReversed ? 'card-face reversed-visual' : 'card-face';
+
+            spreadLayout.innerHTML += `
+                <div class="spread-position">
+                    <div class="label">— ${positions[index]} —</div>
+                    <div class="${visualClass}">
+                        <div class="number">${card.num}</div>
+                        <div class="symbol">${card.symbol}</div>
+                        <div class="name">${card.name}</div>
+                    </div>
+                    <div class="card-caption">
+                        ${card.name} <br><span class="${statusClass}">(${statusText})</span>
+                    </div>
+                </div>
+            `;
+        });
+
+        const readingContent = document.getElementById('reading-content');
+        readingContent.innerHTML = generateDynamicReading(drawnCards[0], drawnCards[1], drawnCards[2]);
+    }
+
+    window.onload = resetApp;
+</script>
+</body>
+</html>
